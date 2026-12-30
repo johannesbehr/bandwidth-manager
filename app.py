@@ -23,13 +23,12 @@ DEFAULT_SOURCES = [
 SOURCES = [url.strip() for url in os.getenv("SOURCE_URLS", "").split(",") if url.strip()] or DEFAULT_SOURCES
 security = HTTPBasic()
 app = FastAPI(title="Bandwidth Manager")
-state = {"active": False, "target_mbit": 0.0, "deadline": None, "total_bytes": 0, "rate_mbit": 0.0}
+state = {"active": False, "target_mbit": 0.0, "workers": WORKERS, "deadline": None, "total_bytes": 0, "rate_mbit": 0.0}
 manager_task = None
 stop_event = asyncio.Event()
 rate_samples = deque(maxlen=200)
 token_lock = asyncio.Lock()
-token_count = 0
-window_started = time.monotonic()
+next_send_at = time.monotonic()
 
 
 def authenticate(credentials: HTTPBasicCredentials = Depends(security)):
@@ -43,6 +42,7 @@ def authenticate(credentials: HTTPBasicCredentials = Depends(security)):
 class StartRequest(BaseModel):
     target_mbit: float = Field(ge=0, le=MAX_MBIT)
     duration_minutes: int = Field(ge=1, le=1440)
+    workers: int = Field(default=WORKERS, ge=1, le=16)
 
 
 @app.on_event("startup")
@@ -62,13 +62,15 @@ async def get_status():
     now = time.monotonic()
     recent = sum(size for timestamp, size in rate_samples if timestamp >= now - 2)
     state["rate_mbit"] = recent * 8 / 2 / 1_000_000
-    return {"active": state["active"], "target_mbit": state["target_mbit"], "rate_mbit": state["rate_mbit"], "total_mb": state["total_bytes"] / 1_000_000, "remaining_seconds": remaining}
+    return {"active": state["active"], "target_mbit": state["target_mbit"], "workers": state["workers"], "rate_mbit": state["rate_mbit"], "total_mb": state["total_bytes"] / 1_000_000, "remaining_seconds": remaining}
 
 
 @app.post("/api/start", dependencies=[Depends(authenticate)])
 async def start_run(request: StartRequest):
-    global manager_task
+    global manager_task, next_send_at
     state["target_mbit"] = request.target_mbit
+    state["workers"] = request.workers
+    next_send_at = time.monotonic()
     state["deadline"] = time.time() + request.duration_minutes * 60
     state["active"] = request.target_mbit > 0
     if manager_task and not manager_task.done():
@@ -94,26 +96,25 @@ async def stop_run():
 
 
 async def consume_rate_limit(size):
-    global token_count, window_started
+    global next_send_at
+    rate_bytes_per_second = state["target_mbit"] * 1_000_000 / 8
+    if rate_bytes_per_second <= 0:
+        await asyncio.sleep(1)
+        return
+
     async with token_lock:
         now = time.monotonic()
-        elapsed = now - window_started
-        if elapsed >= 1:
-            token_count = 0
-            window_started = now
-        limit = state["target_mbit"] * 1_000_000 / 8
-        token_count += size
-        if token_count > limit:
-            delay = min(1.0, (token_count - limit) / max(limit, 1))
-        else:
-            delay = 0
-    if delay:
+        scheduled_at = max(now, next_send_at)
+        next_send_at = scheduled_at + size / rate_bytes_per_second
+        delay = scheduled_at - now
+
+    if delay > 0:
         await asyncio.sleep(delay)
 
 
 async def download_manager():
     async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
-        tasks = [asyncio.create_task(download_worker(client, index)) for index in range(WORKERS)]
+        tasks = [asyncio.create_task(download_worker(client, index)) for index in range(state["workers"])]
         try:
             while state["active"] and not stop_event.is_set():
                 if state["deadline"] and time.time() >= state["deadline"]:
