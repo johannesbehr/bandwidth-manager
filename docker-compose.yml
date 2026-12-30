@@ -1,0 +1,15 @@
+services:
+  bandwidth-manager:
+    build: .
+    container_name: bandwidth-manager
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8090}:8090"
+    environment:
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
+      MAX_MBIT: ${MAX_MBIT:-16}
+      WORKERS: ${WORKERS:-4}
+      SOURCE_URLS: ${SOURCE_URLS:-}
+    mem_limit: 256m
+    cpus: 1.0
