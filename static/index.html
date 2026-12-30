@@ -17,13 +17,14 @@
 </div>
 <label for="target">Target download load: <strong id="targetLabel">8 Mbit/s</strong></label><input id="target" type="range" min="0" max="16" step="0.5" value="8">
 <label for="minutes">Run duration (minutes)</label><input id="minutes" type="number" min="1" max="1440" value="30">
+<label for="workers">Parallel download workers (1–16)</label><input id="workers" type="number" min="1" max="16" value="4">
 <div><button class="start" id="start">Start / Apply</button><button class="stop" id="stop">Stop</button></div>
 <p id="message"></p><p class="muted">The actual rate depends on download sources and your connection. This service does not provide router-level QoS.</p>
 </main>
 <script>
 const target=document.querySelector('#target');target.addEventListener('input',()=>document.querySelector('#targetLabel').textContent=target.value+' Mbit/s');
 async function request(path,body){const response=await fetch(path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Request failed');return data;}
-document.querySelector('#start').onclick=async()=>{try{await request('/bandwidth-manager/api/start',{target_mbit:Number(target.value),duration_minutes:Number(document.querySelector('#minutes').value)});document.querySelector('#message').textContent='Run started or updated.';}catch(e){document.querySelector('#message').textContent=e.message;}refresh();};
+document.querySelector('#start').onclick=async()=>{try{await request('/bandwidth-manager/api/start',{target_mbit:Number(target.value),duration_minutes:Number(document.querySelector('#minutes').value),workers:Number(document.querySelector('#workers').value)});document.querySelector('#message').textContent='Run started or updated.';}catch(e){document.querySelector('#message').textContent=e.message;}refresh();};
 document.querySelector('#stop').onclick=async()=>{try{await request('/bandwidth-manager/api/stop',{});document.querySelector('#message').textContent='Stopped.';}catch(e){document.querySelector('#message').textContent=e.message;}refresh();};
 async function refresh(){try{const s=await request('/bandwidth-manager/api/status');document.querySelector('#status').textContent=s.active?'ACTIVE':'OFF';document.querySelector('#rate').textContent=s.rate_mbit.toFixed(1)+' Mbit/s';document.querySelector('#bytes').textContent=s.total_mb.toFixed(1)+' MB';document.querySelector('#remaining').textContent=s.remaining_seconds==null?'—':Math.ceil(s.remaining_seconds/60)+' min';if(s.active)target.value=s.target_mbit;document.querySelector('#targetLabel').textContent=target.value+' Mbit/s';}catch(e){document.querySelector('#message').textContent='Status unavailable: '+e.message;}}
 refresh();setInterval(refresh,2000);
