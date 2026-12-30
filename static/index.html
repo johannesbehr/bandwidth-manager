@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bandwidth Manager</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#10151d;color:#e8eef6}body{max-width:760px;margin:3rem auto;padding:0 1.2rem}main{background:#1b2430;border:1px solid #334155;border-radius:16px;padding:1.5rem}h1{margin-top:0}.muted{color:#9eacbd}.metric{font-size:2rem;font-weight:700}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:1rem}.panel{background:#111923;border-radius:10px;padding:1rem}label{display:block;margin:1rem 0 .4rem}input[type=range],input[type=number]{width:100%}input[type=number]{box-sizing:border-box;background:#10151d;color:inherit;border:1px solid #475569;padding:.7rem;border-radius:8px}button{border:0;border-radius:8px;padding:.8rem 1.2rem;font-weight:700;cursor:pointer;margin:.5rem .5rem 0 0}.start{background:#38bdf8;color:#082f49}.stop{background:#f87171;color:#450a0a}#message{min-height:1.5rem;color:#fbbf24}
+</style>
+</head>
+<body><main>
+<h1>Bandwidth Manager</h1><p class="muted">Generate background download traffic for a limited time.</p>
+<div class="grid">
+<section class="panel"><div class="muted">Status</div><div class="metric" id="status">Loading…</div></section>
+<section class="panel"><div class="muted">Current rate</div><div class="metric" id="rate">0.0 Mbit/s</div></section>
+<section class="panel"><div class="muted">Transferred</div><div class="metric" id="bytes">0 MB</div></section>
+<section class="panel"><div class="muted">Time remaining</div><div class="metric" id="remaining">—</div></section>
+</div>
+<label for="target">Target download load: <strong id="targetLabel">8 Mbit/s</strong></label><input id="target" type="range" min="0" max="16" step="0.5" value="8">
+<label for="minutes">Run duration (minutes)</label><input id="minutes" type="number" min="1" max="1440" value="30">
+<div><button class="start" id="start">Start / Apply</button><button class="stop" id="stop">Stop</button></div>
+<p id="message"></p><p class="muted">The actual rate depends on download sources and your connection. This service does not provide router-level QoS.</p>
+</main>
+<script>
+const target=document.querySelector('#target');target.addEventListener('input',()=>document.querySelector('#targetLabel').textContent=target.value+' Mbit/s');
+async function request(path,body){const response=await fetch(path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Request failed');return data;}
+document.querySelector('#start').onclick=async()=>{try{await request('/api/start',{target_mbit:Number(target.value),duration_minutes:Number(document.querySelector('#minutes').value});document.querySelector('#message').textContent='Run started or updated.';}catch(e){document.querySelector('#message').textContent=e.message;}refresh();};
+document.querySelector('#stop').onclick=async()=>{try{await request('/api/stop',{});document.querySelector('#message').textContent='Stopped.';}catch(e){document.querySelector('#message').textContent=e.message;}refresh();};
+async function refresh(){try{const s=await request('/api/status');document.querySelector('#status').textContent=s.active?'ACTIVE':'OFF';document.querySelector('#rate').textContent=s.rate_mbit.toFixed(1)+' Mbit/s';document.querySelector('#bytes').textContent=s.total_mb.toFixed(1)+' MB';document.querySelector('#remaining').textContent=s.remaining_seconds==null?'—':Math.ceil(s.remaining_seconds/60)+' min';if(s.active)target.value=s.target_mbit;document.querySelector('#targetLabel').textContent=target.value+' Mbit/s';}catch(e){document.querySelector('#message').textContent='Status unavailable: '+e.message;}}
+refresh();setInterval(refresh,2000);
+</script></body></html>
