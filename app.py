@@ -136,7 +136,7 @@ async def download_worker(client, worker_id):
     source_index = worker_id
     while state["active"] and not stop_event.is_set():
         url = SOURCES[source_index % len(SOURCES)]
-        source_index += WORKERS
+        source_index += state["workers"]
         try:
             async with client.stream("GET", url, headers={"User-Agent": "BandwidthManager/1.0"}) as response:
                 response.raise_for_status()
